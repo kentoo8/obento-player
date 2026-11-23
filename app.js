@@ -150,6 +150,7 @@
       for (let i = currentCount - 1; i >= state.gridCount; i--) {
         const cell = currentCells[i];
         playbackManager.cancel(cell);
+        cell._pendingSwitch?.abort();
         
         cell.querySelectorAll('.video-layer').forEach(v => {
           v.pause();
@@ -245,7 +246,7 @@
       });
 
       video.addEventListener('ended', () => {
-        if (!video.classList.contains('active')) return;
+        if (!video.classList.contains('active') || cell._pendingSwitch) return;
         if (cell.classList.contains('focused')) {
           switchFocusedVideo(cell, 1, { playIndividually: !state.isPlaying });
         } else if (cell.dataset.pinned === "true") {
@@ -853,17 +854,23 @@
     const chosen = videoLibrary.get(seg.videoIndex);
     if (!chosen) return;
 
-    nextLayer._vi = seg.videoIndex; // Store index for later reference (e.g. rotate toggle)
-    nextLayer._segKey = seg.key; // 重複チェック用
+    cell._pendingSwitch?.abort();
+    const pendingSwitch = new AbortController();
+    cell._pendingSwitch = pendingSwitch;
+    const { signal } = pendingSwitch;
+    clearTimeout(nextLayer._fadeOutTimer);
+    nextLayer.pause();
+    nextLayer._vi = seg.videoIndex;
+    nextLayer._segKey = seg.key;
     nextLayer._autoGain = 1;
     applyAudioState(nextLayer, nextLayer.muted);
 
-    function seekAndPlay() {
-      nextLayer.removeEventListener('loadedmetadata', seekAndPlay);
-      nextLayer.removeEventListener('canplay', seekAndPlay);
-      if (state.blacklistedVideos.has(seg.videoIndex)) return;
-      
-      // 長さ未取得で作成された仮セグメントの場合、実際の長さの範囲でランダムにシーク
+    function finishLoading() {
+      pendingSwitch.abort();
+      cell._pendingSwitch = null;
+    }
+
+    function seekToSegment() {
       let targetTime = seg.startTime;
       if (seg.isUnknown && nextLayer.duration > 0) {
         targetTime = Math.random() * Math.max(0, nextLayer.duration - 2);
@@ -871,19 +878,27 @@
         seg.isUnknown = false;
       }
 
-      // セグメントの開始時間にシーク
       targetTime = Math.min(targetTime, Math.max(0, (nextLayer.duration || 0) - 1));
-      if (isFinite(targetTime) && targetTime > 0) {
+      if (Number.isFinite(targetTime) && nextLayer.currentTime !== targetTime) {
         nextLayer.currentTime = targetTime;
       }
+      nextLayer.addEventListener('canplay', showReadySegment, { signal });
+      nextLayer.addEventListener('seeked', showReadySegment, { signal });
+      showReadySegment();
+    }
+
+    function showReadySegment() {
+      if (nextLayer.seeking || nextLayer.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
+      finishLoading();
+      if (state.blacklistedVideos.has(seg.videoIndex)) return;
+
       nextLayer.playbackRate = state.playbackSpeed;
       updateVideoOrientation(seg.videoIndex, nextLayer.videoWidth, nextLayer.videoHeight);
       applyRotationToLayer(nextLayer);
-
-      if (state.isPlaying || playIndividually) {
+      if ((state.isPlaying || playIndividually) && !cell.classList.contains('focus-hidden')) {
         nextLayer.play().catch(() => {});
       }
-      
+
       if (immediate) cell.classList.add('immediate-switch');
 
       // クロスフェード実行
@@ -910,7 +925,7 @@
             });
           });
         } else {
-          setTimeout(() => {
+          activeLayer._fadeOutTimer = setTimeout(() => {
             activeLayer.pause();
             activeLayer._segKey = null; // キー解放
           }, 800); // 0.8s は CSS transition と合わせる
@@ -924,8 +939,17 @@
       }
     }
 
-    nextLayer.addEventListener('loadedmetadata', seekAndPlay);
-    nextLayer.addEventListener('canplay', seekAndPlay);
+    nextLayer.addEventListener('loadedmetadata', seekToSegment, { once: true, signal });
+    nextLayer.addEventListener('error', () => {
+      finishLoading();
+      state.blacklistedVideos.add(seg.videoIndex);
+      shuffleManager.rebuild();
+      if (cell.classList.contains('focused')) {
+        switchFocusedVideo(cell, 1, { playIndividually });
+      } else {
+        assignRandomSceneToCell(cell, true);
+      }
+    }, { once: true, signal });
     nextLayer.src = chosen.url;
   }
 
@@ -1337,6 +1361,7 @@
       if (state.isPlaying) togglePlay();
       
       playbackManager.cancelAll();
+      videoGrid.querySelectorAll('.video-cell').forEach(cell => cell._pendingSwitch?.abort());
       audioManager.reset();
       videoLibrary.reset();
       shuffleManager.reset();

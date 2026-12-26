@@ -8,6 +8,10 @@
   const TARGET_RMS = 0.12;
   const MIN_GAIN = 0.18;
   const SILENCE_RMS = 0.01;
+  const LEVEL_INTERVAL_MS = 50;
+  // 従来の60Hzでの減衰・復帰速度を解析間隔に合わせる。
+  const ATTACK = 1 - (1 - 0.35) ** (60 * LEVEL_INTERVAL_MS / 1000);
+  const RELEASE = 1 - (1 - 0.04) ** (60 * LEVEL_INTERVAL_MS / 1000);
 
   function calculateTargetGain(rms) {
     return rms < SILENCE_RMS
@@ -39,7 +43,10 @@
     function apply(video, shouldMute) {
       video.muted = shouldMute;
       if (video._gainNode) {
-        video._gainNode.gain.value = effectiveGain(video, shouldMute);
+        const gain = video._gainNode.gain;
+        const now = audioContext.currentTime;
+        gain.cancelScheduledValues(now);
+        gain.setValueAtTime(effectiveGain(video, shouldMute), now);
       } else {
         video.volume = Math.min(1, Math.max(0, getVolume()));
       }
@@ -65,24 +72,32 @@
     function updateAutoGain(video) {
       const targetGain = calculateTargetGain(measureRms(video));
       const currentGain = video._autoGain === undefined ? 1 : video._autoGain;
-      const smoothing = targetGain < currentGain ? 0.35 : 0.04;
+      const smoothing = targetGain < currentGain ? ATTACK : RELEASE;
       video._autoGain = currentGain + (targetGain - currentGain) * smoothing;
-      apply(video, video.muted);
+      const gain = video._gainNode.gain;
+      const now = audioContext.currentTime;
+      const value = gain.value;
+      gain.cancelScheduledValues(now);
+      gain.setValueAtTime(value, now);
+      gain.linearRampToValueAtTime(effectiveGain(video, false), now + LEVEL_INTERVAL_MS / 1000);
     }
 
     function start() {
-      if (autoLevelFrameId) return;
-      const tick = () => {
+      if (autoLevelFrameId !== null) return;
+      let nextLevelTime = 0;
+      const tick = timestamp => {
+        autoLevelFrameId = requestFrame(tick);
+        if (timestamp < nextLevelTime) return;
+        nextLevelTime = timestamp + LEVEL_INTERVAL_MS;
         for (const video of getActiveVideos()) {
           if (!video.muted && !video.paused && video._audioSetup) updateAutoGain(video);
         }
-        autoLevelFrameId = requestFrame(tick);
       };
       autoLevelFrameId = requestFrame(tick);
     }
 
     function stop() {
-      if (autoLevelFrameId) cancelFrame(autoLevelFrameId);
+      if (autoLevelFrameId !== null) cancelFrame(autoLevelFrameId);
       autoLevelFrameId = null;
     }
 
@@ -113,7 +128,7 @@
         video._audioNodes = [source, compressor, analyser, gainNode];
         initializedVideos.add(video);
         apply(video, video.muted);
-        start();
+        if (!video.muted) start();
       } catch (error) {
         console.warn('Web Audio API init failed', error);
       }

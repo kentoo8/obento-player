@@ -56,3 +56,53 @@ test('cancelは予約を解除してセルからタイマーIDを除く', () => 
   assert.deepEqual(cleared, [42]);
   assert.equal(cell._switchTimer, null);
 });
+
+function scheduledCells(count) {
+  const cells = Array.from({ length: count }, () => createCell());
+  const timers = new Map();
+  const switches = [];
+  const manager = createPlaybackManager({
+    cells: () => cells,
+    isPlaying: () => true,
+    getInterval: () => 5,
+    random: () => 0,
+    setTimer: (callback, delay) => { timers.set(callback, delay); return callback; },
+    clearTimer: callback => timers.delete(callback),
+    prepareCell: cell => {
+      cell._preparedSwitch = { cancel() { cell._preparedSwitch = null; } };
+    },
+    switchCell: cell => switches.push(cell),
+  });
+  function runAt(ms) {
+    for (const [callback, delay] of timers) {
+      if (ms !== delay) continue;
+      timers.delete(callback);
+      callback();
+    }
+  }
+  return { manager, cells, timers, switches, runAt };
+}
+
+test('1.5秒前に最大2セルを先読みし、全セルの切替時刻は維持する', () => {
+  const { manager, cells, switches, runAt } = scheduledCells(4);
+  cells[0]._pendingSwitch = new AbortController();
+  for (const cell of cells) manager.schedule(cell);
+  runAt(3500);
+  assert.deepEqual(cells.map(c => !!c._preparedSwitch), [false, true, true, false]);
+  assert.equal(switches.length, 0);
+  runAt(5000);
+  assert.deepEqual(switches, cells);
+});
+
+test('再予約で先読みを破棄し、短い初回間隔では先読みを省く', () => {
+  const { manager, cells, timers, runAt } = scheduledCells(2);
+  manager.schedule(cells[0]);
+  runAt(3500);
+  assert.ok(cells[0]._preparedSwitch);
+  manager.schedule(cells[0], true);
+  assert.equal(cells[0]._preparedSwitch, null);
+  assert.deepEqual([...timers.values()], [1000]);
+  manager.schedule(cells[1]);
+  manager.cancelAll();
+  assert.equal(timers.size, 0);
+});

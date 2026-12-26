@@ -78,3 +78,15 @@ test('リセット後も再利用できる', () => {
 
   assert.doesNotThrow(() => manager.popSegment());
 });
+
+test('取り消した先読みを候補に戻し、除外済みの動画は復活させない', () => {
+  const excluded = new Set();
+  const manager = managerFor([30, 30], excluded);
+  const scene = manager.popSegment();
+  manager.returnSegment(scene);
+  assert.deepEqual(manager.popSegment(), scene);
+  excluded.add(scene.videoIndex);
+  manager.rebuild();
+  manager.returnSegment(scene);
+  assert.notEqual(manager.popSegment().videoIndex, scene.videoIndex);
+});

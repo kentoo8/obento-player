@@ -15,7 +15,7 @@
   const { createVideoLibrary } = window.ObentoVideoLibrary;
   const { createAudioManager } = window.ObentoAudio;
   const { collectUi } = window.ObentoUi;
-  const { createPlaybackManager } = window.ObentoPlayback;
+  const { createPlaybackManager, FADE_MS } = window.ObentoPlayback;
 
   // ===== State =====
   const ROTATE_MODES = [0, 270, 90];
@@ -91,6 +91,12 @@
       playAllBtn.setAttribute('aria-label', isPlaying ? 'すべて一時停止' : 'すべて再生');
     },
     setPlaying: isPlaying => { state.isPlaying = isPlaying; },
+    prepareCell: cell => {
+      const standby = cell.querySelector('.video-layer:not(.active)');
+      if (!standby?.paused) return;
+      const seg = selectRandomScene(cell);
+      if (seg) applySegmentToCell(cell, seg, true, false, { prepare: true });
+    },
     switchCell: cell => assignRandomSceneToCell(cell),
   });
   const scheduleCellSwitch = playbackManager.schedule;
@@ -771,6 +777,7 @@
     const allCells = videoGrid.querySelectorAll('.video-cell');
     const cellsToUpdate = targetCells || allCells;
     const targetCellSet = new Set(cellsToUpdate);
+    cellsToUpdate.forEach(cell => cell._preparedSwitch?.cancel());
     const usedInBatch = new Set();
     const activeVideoIndices = new Set();
 
@@ -780,6 +787,7 @@
       if (!isTarget || cell.dataset.pinned === "true") {
         const activeLayer = cell.querySelector('.video-layer.active');
         addActiveSegment(activeLayer, usedInBatch, activeVideoIndices);
+        addActiveSegment(cell._preparedSwitch?.layer, usedInBatch, activeVideoIndices);
       }
     });
 
@@ -798,7 +806,7 @@
   }
 
   // 1つのセルに対して、現在他のセルで使われていないセグメントを割り当てる
-  function assignRandomSceneToCell(cell, immediate = false) {
+  function selectRandomScene(cell) {
     if (videoLibrary.count() === 0) return;
     // 現在他のセルで再生中のシーンキーと動画IDを収集
     const activeCells = videoGrid.querySelectorAll('.video-cell');
@@ -807,13 +815,25 @@
 
     activeCells.forEach(c => {
       if (c !== cell) {
+        addActiveSegment(c._preparedSwitch?.layer, activeKeys, activeVideoIndices);
         c.querySelectorAll('.video-layer.active').forEach(v => {
           addActiveSegment(v, activeKeys, activeVideoIndices);
         });
       }
     });
 
-    const seg = shuffleManager.popSegment(activeKeys, activeVideoIndices);
+    return shuffleManager.popSegment(activeKeys, activeVideoIndices);
+  }
+
+  function assignRandomSceneToCell(cell, immediate = false) {
+    const prepared = cell._preparedSwitch;
+    if (prepared && !immediate && !state.blacklistedVideos.has(prepared.layer._vi)) {
+      prepared.activate();
+      scheduleCellSwitch(cell);
+      return;
+    }
+    prepared?.cancel();
+    const seg = selectRandomScene(cell);
     if (!seg) return;
     applySegmentToCell(cell, seg, true, immediate);
     scheduleCellSwitch(cell, false);
@@ -836,17 +856,9 @@
     applySegmentToCell(cell, { videoIndex, startTime: 0, key: `${videoIndex}:0` }, true, false, options);
   }
 
-  function applySegmentToCell(cell, seg, storeInHistory = true, immediate = false, { playIndividually = false } = {}) {
+  function applySegmentToCell(cell, seg, storeInHistory = true, immediate = false, { playIndividually = false, prepare = false } = {}) {
     if (state.blacklistedVideos.has(seg.videoIndex)) return;
-    if (storeInHistory) {
-      if (cell._historyIndex < cell._history.length - 1) {
-        cell._history = cell._history.slice(0, cell._historyIndex + 1);
-      }
-      cell._history.push(seg);
-      if (cell._history.length > 50) cell._history.shift(); // Max 50 history length
-      cell._historyIndex = cell._history.length - 1;
-    }
-
+    cell._preparedSwitch?.cancel();
     const layers = cell.querySelectorAll('.video-layer');
     const activeLayer = cell.querySelector('.video-layer.active');
     const nextLayer = Array.from(layers).find(v => v !== activeLayer) || layers[0];
@@ -856,7 +868,29 @@
 
     cell._pendingSwitch?.abort();
     const pendingSwitch = new AbortController();
-    cell._pendingSwitch = pendingSwitch;
+    let activated = !prepare;
+    let seekStarted = false;
+    if (prepare) {
+      cell._preparedSwitch = {
+        layer: nextLayer,
+        activate() {
+          cell._preparedSwitch = null;
+          cell._pendingSwitch = pendingSwitch;
+          activated = true;
+          showReadySegment();
+        },
+        cancel() {
+          cell._preparedSwitch = null;
+          pendingSwitch.abort();
+          nextLayer.removeAttribute('src');
+          nextLayer.load();
+          nextLayer._segKey = null;
+          shuffleManager.returnSegment(seg);
+        },
+      };
+    } else {
+      cell._pendingSwitch = pendingSwitch;
+    }
     const { signal } = pendingSwitch;
     clearTimeout(nextLayer._fadeOutTimer);
     nextLayer.pause();
@@ -868,9 +902,11 @@
     function finishLoading() {
       pendingSwitch.abort();
       cell._pendingSwitch = null;
+      cell._preparedSwitch = null;
     }
 
     function seekToSegment() {
+      seekStarted = true;
       let targetTime = seg.startTime;
       if (seg.isUnknown && nextLayer.duration > 0) {
         targetTime = Math.random() * Math.max(0, nextLayer.duration - 2);
@@ -888,9 +924,19 @@
     }
 
     function showReadySegment() {
+      if (!activated || !seekStarted || signal.aborted) return;
       if (nextLayer.seeking || nextLayer.readyState < HTMLMediaElement.HAVE_FUTURE_DATA) return;
       finishLoading();
       if (state.blacklistedVideos.has(seg.videoIndex)) return;
+
+      if (storeInHistory) {
+        if (cell._historyIndex < cell._history.length - 1) {
+          cell._history = cell._history.slice(0, cell._historyIndex + 1);
+        }
+        cell._history.push(seg);
+        if (cell._history.length > 50) cell._history.shift(); // Max 50 history length
+        cell._historyIndex = cell._history.length - 1;
+      }
 
       nextLayer.playbackRate = state.playbackSpeed;
       updateVideoOrientation(seg.videoIndex, nextLayer.videoWidth, nextLayer.videoHeight);
@@ -928,7 +974,7 @@
           activeLayer._fadeOutTimer = setTimeout(() => {
             activeLayer.pause();
             activeLayer._segKey = null; // キー解放
-          }, 800); // 0.8s は CSS transition と合わせる
+          }, FADE_MS);
         }
       } else if (immediate) {
         requestAnimationFrame(() => {
@@ -944,6 +990,7 @@
       finishLoading();
       state.blacklistedVideos.add(seg.videoIndex);
       shuffleManager.rebuild();
+      if (!activated) return;
       if (cell.classList.contains('focused')) {
         switchFocusedVideo(cell, 1, { playIndividually });
       } else {
@@ -1239,7 +1286,7 @@
       
       setDropdownOpen(dropdowns[0], false);
       if (state.isPlaying) {
-        videoGrid.querySelectorAll('video').forEach(v => v.play().catch(() => {}));
+        videoGrid.querySelectorAll('.video-layer.active').forEach(v => v.play().catch(() => {}));
       }
     });
   });
@@ -1322,35 +1369,22 @@
   updateAutoRotateButton();
   updateVolumeSliderBackground();
 
+  function setIntervalSeconds(seconds) {
+    playbackManager.cancelAll();
+    state.interval = seconds;
+    intervalInput.value = state.interval;
+    saveSetting(localStorage, 'interval', state.interval);
+    shuffleManager.rebuild();
+    if (state.isPlaying) {
+      videoGrid.querySelectorAll('.video-cell').forEach(cell => scheduleCellSwitch(cell, true));
+    }
+  }
+
   intervalInput.addEventListener('change', () => {
-    state.interval = normalizeSteppedValue(intervalInput.value, 10, 5, 300, 5);
-    intervalInput.value = state.interval;
-    saveSetting(localStorage, 'interval', state.interval);
-    shuffleManager.rebuild();
-    if (state.isPlaying) {
-      videoGrid.querySelectorAll('.video-cell').forEach(cell => scheduleCellSwitch(cell, true));
-    }
+    setIntervalSeconds(normalizeSteppedValue(intervalInput.value, 10, 5, 300, 5));
   });
-
-  intervalDown.addEventListener('click', () => {
-    state.interval = Math.max(5, state.interval - 5);
-    intervalInput.value = state.interval;
-    saveSetting(localStorage, 'interval', state.interval);
-    shuffleManager.rebuild();
-    if (state.isPlaying) {
-      videoGrid.querySelectorAll('.video-cell').forEach(cell => scheduleCellSwitch(cell, true));
-    }
-  });
-
-  intervalUp.addEventListener('click', () => {
-    state.interval = Math.min(300, state.interval + 5);
-    intervalInput.value = state.interval;
-    saveSetting(localStorage, 'interval', state.interval);
-    shuffleManager.rebuild();
-    if (state.isPlaying) {
-      videoGrid.querySelectorAll('.video-cell').forEach(cell => scheduleCellSwitch(cell, true));
-    }
-  });
+  intervalDown.addEventListener('click', () => setIntervalSeconds(Math.max(5, state.interval - 5)));
+  intervalUp.addEventListener('click', () => setIntervalSeconds(Math.min(300, state.interval + 5)));
 
   // Reset All Logic
   appLogo.addEventListener('click', () => {

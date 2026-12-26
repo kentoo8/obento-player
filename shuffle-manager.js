@@ -95,6 +95,15 @@
         : takeScene(videoIndex, excludedKeys);
     }
 
+    // 先読みを取り消した場合は、再構築済みの候補を重複させずに戻す。
+    function returnSegment(scene) {
+      const { videoIndex, key } = scene;
+      if (isExcluded(videoIndex)) return;
+      if (!videoDeck.includes(videoIndex)) videoDeck.unshift(videoIndex);
+      const deck = sceneDecks.get(videoIndex);
+      if (deck && !deck.some(item => item.key === key)) deck.unshift(scene);
+    }
+
     function reset() {
       videoDeck = [];
       sceneDecks.clear();
@@ -102,7 +111,7 @@
       lastVideoIndex = null;
     }
 
-    return { addVideos, popSegment, rebuild, reset, updateScenes };
+    return { addVideos, popSegment, rebuild, reset, returnSegment, updateScenes };
   }
 
   return { createShuffleManager };

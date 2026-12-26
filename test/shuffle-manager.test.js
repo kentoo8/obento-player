@@ -3,15 +3,36 @@ const assert = require('node:assert/strict');
 
 const { createShuffleManager } = require('../shuffle-manager.js');
 
-function managerFor(durations, excluded = new Set()) {
+function managerFor(durations, excluded = new Set(), random = () => 0) {
   return createShuffleManager({
     getVideoCount: () => durations.length,
     getDuration: index => durations[index],
     getInterval: () => 10,
     isExcluded: index => excluded.has(index),
-    random: () => 0,
+    random,
   });
 }
+
+test('一括追加では未選択の候補と新しい動画を一度だけシャッフルする', () => {
+  let calls = 0;
+  const durations = [30, 30, 30];
+  const manager = managerFor(durations, new Set(), () => {
+    calls++;
+    return 0;
+  });
+  manager.addVideos([0, 1, 2]);
+  const played = manager.popSegment().videoIndex;
+
+  durations.push(30, 30, 30);
+  calls = 0;
+  manager.addVideos([3, 4, 5]);
+  assert.equal(calls, 4); // 残り2本と追加3本を並べ替える乱数の回数
+  manager.addVideos([]);
+  assert.equal(calls, 4);
+
+  const remaining = Array.from({ length: 5 }, () => manager.popSegment().videoIndex);
+  assert.deepEqual(remaining.sort(), [0, 1, 2, 3, 4, 5].filter(index => index !== played));
+});
 
 test('動画の長さに関係なく一巡ごとの選択回数が等しい', () => {
   const manager = managerFor([30, 300, 3000]);

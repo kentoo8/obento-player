@@ -46,8 +46,9 @@
       for (const videoIndex of eligibleVideoIndices()) updateScenes(videoIndex);
     }
 
-    function addVideo(videoIndex) {
-      videoDeck = core.shuffle([...videoDeck, videoIndex], random);
+    function addVideos(videoIndices) {
+      if (videoIndices.length === 0) return;
+      videoDeck = core.shuffle(videoDeck.concat(videoIndices), random);
     }
 
     function takeVideo(activeVideoIndices) {
@@ -101,7 +102,7 @@
       lastVideoIndex = null;
     }
 
-    return { addVideo, popSegment, rebuild, reset, updateScenes };
+    return { addVideos, popSegment, rebuild, reset, updateScenes };
   }
 
   return { createShuffleManager };

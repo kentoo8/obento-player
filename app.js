@@ -100,7 +100,7 @@
 
   function addVideoFiles(files) {
     const { addedIndices, unsupported } = videoLibrary.add(files);
-    addedIndices.forEach(index => shuffleManager.addVideo(index));
+    shuffleManager.addVideos(addedIndices);
     if (unsupported.length > 0) {
       console.warn('再生できないファイル (ブラウザ非対応):', unsupported.join(', '));
       showFeedbackToast(`非対応の動画を${unsupported.length}件スキップしました`, 3000);

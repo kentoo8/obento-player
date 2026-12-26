@@ -134,22 +134,24 @@
       }
     }
 
+    function release(video) {
+      if (!initializedVideos.delete(video)) return;
+      for (const node of video._audioNodes) node.disconnect?.();
+      delete video._audioNodes;
+      delete video._analyser;
+      delete video._levelBuffer;
+      delete video._gainNode;
+      delete video._audioSetup;
+    }
+
     function reset() {
       stop();
-      for (const video of initializedVideos) {
-        for (const node of video._audioNodes || []) node.disconnect?.();
-        delete video._audioNodes;
-        delete video._analyser;
-        delete video._levelBuffer;
-        delete video._gainNode;
-        delete video._audioSetup;
-      }
-      initializedVideos.clear();
+      initializedVideos.forEach(release);
       if (audioContext) audioContext.close?.().catch?.(() => {});
       audioContext = null;
     }
 
-    return { apply, initialize, reset, resume, start, stop };
+    return { apply, initialize, release, reset, resume, start, stop };
   }
 
   return { calculateTargetGain, createAudioManager };

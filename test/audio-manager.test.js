@@ -116,3 +116,27 @@ test('音声OFF中は動画を初期化しても解析を再開せず、ONに戻
   fixture.tick(110);
   assert.equal(fixture.scans(), 2);
 });
+
+test('セル削除時は対象の音声だけを切断し、全リセットで残りを解放する', () => {
+  const fixture = audioFixture();
+  const removed = fixture.add();
+  const retained = fixture.add();
+  const disconnected = [];
+  for (const [name, video] of Object.entries({ removed, retained })) {
+    for (const node of video._audioNodes) {
+      node.disconnect = () => disconnected.push(name);
+    }
+  }
+
+  fixture.manager.release(removed);
+  fixture.manager.release(removed);
+  assert.deepEqual(disconnected, Array(4).fill('removed'));
+  assert.equal(removed._audioSetup, undefined);
+  assert.equal(removed._gainNode, undefined);
+  fixture.tick(0);
+  assert.equal(retained._gainNode.gain.ramps.length, 1);
+
+  fixture.manager.reset();
+  assert.deepEqual(disconnected, [...Array(4).fill('removed'), ...Array(4).fill('retained')]);
+  assert.equal(retained._audioSetup, undefined);
+});

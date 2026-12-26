@@ -132,6 +132,21 @@
 
   // ===== Grid Rendering =====
 
+  function disposeCell(cell) {
+    playbackManager.cancel(cell);
+    cell._pendingSwitch?.abort();
+    cell.querySelectorAll('.video-layer').forEach(video => {
+      clearTimeout(video._fadeOutTimer);
+      video.pause();
+      audioManager.release(video);
+      if (video.hasAttribute('src')) {
+        video.removeAttribute('src');
+        video.load();
+      }
+    });
+    cell.remove();
+  }
+
   function renderGrid() {
     videoGrid.className = `video-grid grid-${state.gridCount}`;
 
@@ -152,21 +167,7 @@
         assignRandomScenes(newCells);
       }
     } else if (currentCount > state.gridCount) {
-      // 不要なセルを削除してリソースを解放
-      for (let i = currentCount - 1; i >= state.gridCount; i--) {
-        const cell = currentCells[i];
-        playbackManager.cancel(cell);
-        cell._pendingSwitch?.abort();
-        
-        cell.querySelectorAll('.video-layer').forEach(v => {
-          v.pause();
-          v.removeAttribute('src');
-          v.src = '';
-          v.load();
-        });
-        
-        cell.remove();
-      }
+      currentCells.slice(state.gridCount).forEach(disposeCell);
     } else if (currentCount === 0) {
       // 初回レンダリング
       for (let i = 0; i < state.gridCount; i++) {
@@ -237,7 +238,9 @@
       applyAudioState(video, shouldMute);
       cell.appendChild(video);
 
-      video.addEventListener('play', () => initWebAudioForVideo(video), { once: true });
+      video.addEventListener('play', () => {
+        if (cell.isConnected) initWebAudioForVideo(video);
+      }, { once: true });
 
       video.addEventListener('click', () => {
         if (window.matchMedia('(hover: none)').matches) {
@@ -252,7 +255,7 @@
       });
 
       video.addEventListener('ended', () => {
-        if (!video.classList.contains('active') || cell._pendingSwitch) return;
+        if (!cell.isConnected || !video.classList.contains('active') || cell._pendingSwitch) return;
         if (cell.classList.contains('focused')) {
           switchFocusedVideo(cell, 1, { playIndividually: !state.isPlaying });
         } else if (cell.dataset.pinned === "true") {
@@ -1394,15 +1397,13 @@
       // Stop and clean up
       if (state.isPlaying) togglePlay();
       
-      playbackManager.cancelAll();
-      videoGrid.querySelectorAll('.video-cell').forEach(cell => cell._pendingSwitch?.abort());
+      videoGrid.querySelectorAll('.video-cell').forEach(disposeCell);
       audioManager.reset();
       videoLibrary.reset();
       shuffleManager.reset();
       state.blacklistedVideos.clear();
       
       // Reset UI
-      videoGrid.innerHTML = '';
       emptyState.classList.remove('hidden'); // Use class instead of inline style
       document.body.classList.add('is-app-empty');
       

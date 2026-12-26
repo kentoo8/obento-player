@@ -92,16 +92,20 @@
       playAllBtn.setAttribute('aria-label', isPlaying ? 'すべて一時停止' : 'すべて再生');
     },
     setPlaying: isPlaying => { state.isPlaying = isPlaying; },
-    prepareCell: cell => {
-      const standby = cell.querySelector('.video-layer:not(.active)');
-      if (!standby?.paused) return;
-      const seg = selectRandomScene(cell);
-      if (seg) applySegmentToCell(cell, seg, true, false, { prepare: true });
-    },
+    prepareCell: cell => prepareCell(cell),
     switchCell: cell => assignRandomSceneToCell(cell),
   });
   const scheduleCellSwitch = playbackManager.schedule;
   const togglePlay = playbackManager.toggle;
+
+  const { assignRandomScenes, assignRandomSceneToCell, prepareCell } = window.ObentoSceneAssignment.createSceneAssignment({
+    cells: () => videoGrid.querySelectorAll('.video-cell'),
+    videoLibrary,
+    shuffleManager,
+    isExcluded: index => state.blacklistedVideos.has(index),
+    applySegmentToCell,
+    scheduleCellSwitch,
+  });
 
   // ===== Video File Management =====
 
@@ -764,81 +768,6 @@
   }
 
   // ===== Scene Assignment =====
-
-  function addActiveSegment(layer, activeKeys, activeVideoIndices) {
-    if (!layer || !layer._segKey) return;
-    activeKeys.add(layer._segKey);
-    activeVideoIndices.add(parseInt(layer._segKey.split(':')[0], 10));
-  }
-
-  // 全セルに一括でシーンを割り当て（同バッチ内で重複なし）
-  // targetCells が指定された場合は、指定されたセルのみを新しいシーンで上書きし、それ以外のセルの状態は維持する
-  function assignRandomScenes(targetCells = null) {
-    if (videoLibrary.count() === 0) return;
-    const allCells = videoGrid.querySelectorAll('.video-cell');
-    const cellsToUpdate = targetCells || allCells;
-    const targetCellSet = new Set(cellsToUpdate);
-    cellsToUpdate.forEach(cell => cell._preparedSwitch?.cancel());
-    const usedInBatch = new Set();
-    const activeVideoIndices = new Set();
-
-    // 1. 更新対象「外」のセル、または「ピン留め」されているセルから、現在再生中の情報を収集する
-    allCells.forEach(cell => {
-      const isTarget = targetCellSet.has(cell);
-      if (!isTarget || cell.dataset.pinned === "true") {
-        const activeLayer = cell.querySelector('.video-layer.active');
-        addActiveSegment(activeLayer, usedInBatch, activeVideoIndices);
-        addActiveSegment(cell._preparedSwitch?.layer, usedInBatch, activeVideoIndices);
-      }
-    });
-
-    // 2. 更新対象のセルに新しいシーンを割り当てる
-    cellsToUpdate.forEach(cell => {
-      if (cell.dataset.pinned === "true") return;
-
-      const seg = shuffleManager.popSegment(usedInBatch, activeVideoIndices);
-      if (!seg) return;
-      usedInBatch.add(seg.key);
-      activeVideoIndices.add(seg.videoIndex);
-      
-      applySegmentToCell(cell, seg);
-      scheduleCellSwitch(cell, true);
-    });
-  }
-
-  // 1つのセルに対して、現在他のセルで使われていないセグメントを割り当てる
-  function selectRandomScene(cell) {
-    if (videoLibrary.count() === 0) return;
-    // 現在他のセルで再生中のシーンキーと動画IDを収集
-    const activeCells = videoGrid.querySelectorAll('.video-cell');
-    const activeKeys = new Set();
-    const activeVideoIndices = new Set();
-
-    activeCells.forEach(c => {
-      if (c !== cell) {
-        addActiveSegment(c._preparedSwitch?.layer, activeKeys, activeVideoIndices);
-        c.querySelectorAll('.video-layer.active').forEach(v => {
-          addActiveSegment(v, activeKeys, activeVideoIndices);
-        });
-      }
-    });
-
-    return shuffleManager.popSegment(activeKeys, activeVideoIndices);
-  }
-
-  function assignRandomSceneToCell(cell, immediate = false) {
-    const prepared = cell._preparedSwitch;
-    if (prepared && !immediate && !state.blacklistedVideos.has(prepared.layer._vi)) {
-      prepared.activate();
-      scheduleCellSwitch(cell);
-      return;
-    }
-    prepared?.cancel();
-    const seg = selectRandomScene(cell);
-    if (!seg) return;
-    applySegmentToCell(cell, seg, true, immediate);
-    scheduleCellSwitch(cell, false);
-  }
 
   function findFocusedVideoIndex(cell, direction) {
     const count = videoLibrary.count();

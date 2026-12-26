@@ -64,6 +64,23 @@ test('可能な場合は表示中の動画を避ける', () => {
   assert.equal(scene.videoIndex, 2);
 });
 
+test('デッキから選べる間は全動画を走査せず、表示中の候補しか残らないときだけ補充する', () => {
+  let scans = 0;
+  const manager = createShuffleManager({
+    getVideoCount: () => { scans++; return 3; },
+    getDuration: () => 30,
+    getInterval: () => 10,
+    isExcluded: () => false,
+    random: () => 0,
+  });
+  manager.addVideos([0, 1, 2]);
+  const active = new Set([0, 1]);
+  assert.equal(manager.popSegment(new Set(), active).videoIndex, 2);
+  assert.equal(scans, 0);
+  assert.equal(manager.popSegment(new Set(), active).videoIndex, 2);
+  assert.equal(scans, 1);
+});
+
 test('動画内の全シーンを使うまで同じシーンを繰り返さない', () => {
   const manager = managerFor([30]);
   const keys = Array.from({ length: 3 }, () => manager.popSegment().key);

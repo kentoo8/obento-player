@@ -56,13 +56,12 @@
       if (videoDeck.length === 0) return null;
 
       let deckIndex = videoDeck.findIndex(index => !activeVideoIndices.has(index));
-      const inactiveIndices = eligibleVideoIndices()
-        .filter(index => !activeVideoIndices.has(index));
-      if (deckIndex === -1 && inactiveIndices.length > 0) {
-        refillVideoDeck(inactiveIndices);
+      if (deckIndex === -1) {
+        const inactiveIndices = eligibleVideoIndices()
+          .filter(index => !activeVideoIndices.has(index));
+        if (inactiveIndices.length > 0) refillVideoDeck(inactiveIndices);
         deckIndex = 0;
       }
-      if (deckIndex === -1) deckIndex = 0;
       const videoIndex = videoDeck.splice(deckIndex, 1)[0];
       lastVideoIndex = videoIndex;
       return videoIndex;

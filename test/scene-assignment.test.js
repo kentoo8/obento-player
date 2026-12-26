@@ -42,7 +42,7 @@ test('一括更新はピン留め、対象外の再生・先読み、同時に�
 test('先読みと個別切替で同じ予約を使い、除外済みの先読みは破棄する', () => {
   const { cells, selections, applied, prepareCell, assignRandomSceneToCell } = fixture();
   prepareCell(cells[1]);
-  assert.equal(applied[0][4].prepare, true);
+  assert.equal(applied[0][2].prepare, true);
   let cancelled = false;
   cells[1]._preparedSwitch = { layer: { _vi: 4 }, cancel() { cancelled = true; } };
   assignRandomSceneToCell(cells[1]);

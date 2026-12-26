@@ -57,7 +57,7 @@
       const standby = cell.querySelector('.video-layer:not(.active)');
       if (!standby?.paused) return;
       const seg = selectRandomScene(cell);
-      if (seg) applySegmentToCell(cell, seg, true, false, { prepare: true });
+      if (seg) applySegmentToCell(cell, seg, { prepare: true });
     }
 
     function assignRandomSceneToCell(cell, immediate = false) {
@@ -70,7 +70,7 @@
       prepared?.cancel();
       const seg = selectRandomScene(cell);
       if (!seg) return;
-      applySegmentToCell(cell, seg, true, immediate);
+      applySegmentToCell(cell, seg, { immediate });
       scheduleCellSwitch(cell, false);
     }
 

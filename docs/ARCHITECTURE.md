@@ -15,7 +15,8 @@ Obento Player は、`file://` で直接起動できるように、ビルド不�
 7. `playback-manager.js`: 全体再生状態とセル切替タイマー
 8. `playback-history.js`: セルごとの再生履歴の記録と前後移動
 9. `scene-assignment.js`: 一括・個別切替と先読み時のシーン選択
-10. `app.js`: 状態、動画セル、各モジュールの接続、ユーザー操作
+10. `scene-transition.js`: 先読み、シーク待機、キャンセル、レイヤー切替
+11. `app.js`: 状態、動画セル、各モジュールの接続、ユーザー操作
 
 ## 依存関係
 

@@ -80,11 +80,14 @@
         const duration = canSeek ? video.duration : 0;
         const position = canSeek ? video.currentTime : 0;
         const time = formatTime(position) + ' / ' + formatTime(duration);
-        seekBar.disabled = !canSeek;
-        seekBar.max = String(duration);
+        const disabled = !canSeek;
+        if (seekBar.disabled !== disabled) seekBar.disabled = disabled;
+        if (seekBar.max !== String(duration)) seekBar.max = String(duration);
         seekBar.value = String(position);
-        seekBar.setAttribute('aria-valuetext', time);
-        timeElement.textContent = time;
+        if (timeElement.textContent !== time) {
+          seekBar.setAttribute('aria-valuetext', time);
+          timeElement.textContent = time;
+        }
       }
 
       function setupLayer(isActive) {

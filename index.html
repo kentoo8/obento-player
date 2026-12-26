@@ -174,6 +174,16 @@
               <button id="intervalUp" class="interval-btn" title="増やす">+</button>
             </div>
           </div>
+          <label class="menu-item">
+            <span class="menu-label">最低解像度</span>
+            <select id="minResolution" title="動画の短辺を基準に絞り込みます">
+              <option value="0">制限なし</option>
+              <option value="720">720p</option>
+              <option value="1080">1080p</option>
+              <option value="1440">1440p</option>
+              <option value="2160">2160p (4K)</option>
+            </select>
+          </label>
           <button id="addFilesBtn" class="menu-item menu-btn-item">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
@@ -217,6 +227,7 @@
       </svg>
       <h2>動画をドラッグ＆ドロップ</h2>
       <p>またはボタンから動画ファイルを選択してください</p>
+      <p id="resolutionStatus" role="status"></p>
       <button id="emptyAddBtn" class="btn btn-primary btn-lg">
         <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
           <line x1="12" y1="5" x2="12" y2="19"/>

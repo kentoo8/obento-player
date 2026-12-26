@@ -6,6 +6,7 @@
   'use strict';
 
   const KEYS = {
+    minResolution: 'mvp_minResolution',
     gridCount: 'mvp_gridCount',
     interval: 'mvp_interval',
     autoRotateDegree: 'mvp_autoRotateDegree',
@@ -13,6 +14,7 @@
   };
 
   const DEFAULTS = {
+    minResolution: 0,
     gridCount: 4,
     interval: 10,
     autoRotateDegree: 0,
@@ -29,6 +31,9 @@
   function loadSettings(storage) {
     const playbackSpeed = Number(storage.getItem(KEYS.playbackSpeed));
     return {
+      minResolution: readAllowedNumber(
+        storage, KEYS.minResolution, [0, 720, 1080, 1440, 2160], DEFAULTS.minResolution
+      ),
       gridCount: readAllowedNumber(storage, KEYS.gridCount, [1, 2, 4, 6, 8, 9], DEFAULTS.gridCount),
       interval: readAllowedNumber(
         storage,

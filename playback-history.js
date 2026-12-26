@@ -7,7 +7,7 @@
 
   const HISTORY_LIMIT = 50;
 
-  function createPlaybackHistory() {
+  function createPlaybackHistory(isExcluded = () => false) {
     const segments = [];
     let index = -1;
 
@@ -18,17 +18,15 @@
       index = segments.length - 1;
     }
 
-    function previous() {
-      if (index <= 0) return;
-      return segments[--index];
+    function move(direction) {
+      for (let i = index + direction; i >= 0 && i < segments.length; i += direction) {
+        if (isExcluded(segments[i].videoIndex)) continue;
+        index = i;
+        return segments[i];
+      }
     }
 
-    function next() {
-      if (index >= segments.length - 1) return;
-      return segments[++index];
-    }
-
-    return { record, previous, next };
+    return { record, previous: () => move(-1), next: () => move(1) };
   }
 
   return { createPlaybackHistory };

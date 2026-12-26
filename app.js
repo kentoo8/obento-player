@@ -32,26 +32,35 @@
     playbackSpeed: savedSettings.playbackSpeed,
     isAutoRotateOn: savedSettings.autoRotateDegree !== 0,
     autoRotateDegree: savedSettings.autoRotateDegree,
+    minResolution: savedSettings.minResolution,
     blacklistedVideos: new Set(),
     soloCellIndex: null,  // ソロモード（特定のセルのみ音声ON）のセルインデックス
   };
+
+  function isExcluded(index, minimum = state.minResolution) {
+    return state.blacklistedVideos.has(index) || !videoLibrary.meetsResolution(index, minimum);
+  }
 
   let videoLibrary;
   const shuffleManager = createShuffleManager({
     getVideoCount: () => videoLibrary.count(),
     getDuration: index => videoLibrary.durationAt(index),
     getInterval: () => state.interval,
-    isExcluded: index => state.blacklistedVideos.has(index),
+    isExcluded,
   });
   videoLibrary = createVideoLibrary({
     onMetadata: (index, metadata) => {
       if (metadata.duration <= 0) {
         state.blacklistedVideos.add(index);
         shuffleManager.rebuild();
-        return;
+      } else {
+        updateVideoOrientation(index, metadata.width, metadata.height);
+        shuffleManager.updateScenes(index);
       }
-      updateVideoOrientation(index, metadata.width, metadata.height);
-      shuffleManager.updateScenes(index);
+      if (!hasPlaybackGrid()) {
+        if (!isExcluded(index)) startPlayback();
+        else if (!videoLibrary.hasPendingMetadata()) updateResolutionStatus();
+      }
     },
   });
 
@@ -61,8 +70,8 @@
     autoRotateBtn, dropOverlay, emptyAddBtn, emptyState, fileInput,
     focusModeReturnBtn, gridCountLabel, gridDropdown, gridDropdownBtn,
     gridDropdownContent, gridDropdownOptions, gridIconContainer, intervalDown,
-    intervalInput, intervalUp, moreMenu, moreMenuBtn, pauseIcon, playAllBtn,
-    playIcon, shuffleBtn, sidebarCollapseBtn, speedDropdown, speedDropdownBtn,
+    intervalInput, intervalUp, minResolution, moreMenu, moreMenuBtn, pauseIcon, playAllBtn,
+    playIcon, resolutionStatus, shuffleBtn, sidebarCollapseBtn, speedDropdown, speedDropdownBtn,
     speedDropdownOptions, speedLabel, speedToast, theaterModeBtn, videoGrid,
     volumeSlider, volumeTooltip,
   } = collectUi(document);
@@ -78,7 +87,7 @@
   } = audioManager;
 
   const { createCellStateStore, createVideoCells } = window.ObentoVideoCell;
-  const getCellState = createCellStateStore(createPlaybackHistory);
+  const getCellState = createCellStateStore(() => createPlaybackHistory(isExcluded));
   const playbackManager = createPlaybackManager({
     getCellState,
     activeVideos: () => videoGrid.querySelectorAll('.video-layer.active'),
@@ -121,7 +130,7 @@
     cells: () => videoGrid.querySelectorAll('.video-cell'),
     videoLibrary,
     shuffleManager,
-    isExcluded: index => state.blacklistedVideos.has(index),
+    isExcluded,
     applySegmentToCell,
     scheduleCellSwitch,
   });
@@ -138,19 +147,39 @@
 
   function addVideoFiles(files) {
     const { addedIndices, unsupported } = videoLibrary.add(files);
-    shuffleManager.addVideos(addedIndices);
+    // 絞り込み中は解像度が判明した動画だけを次の候補補充時に加える。
+    if (!state.minResolution) shuffleManager.addVideos(addedIndices);
     if (unsupported.length > 0) {
       console.warn('再生できないファイル (ブラウザ非対応):', unsupported.join(', '));
       showFeedbackToast(`非対応の動画を${unsupported.length}件スキップしました`, 3000);
     }
-    if (videoLibrary.count() > 0) {
-      emptyState.classList.add('hidden');
-      document.body.classList.remove('is-app-empty');
-      renderGrid();
-      if (!state.isPlaying) {
-        setAudioState(true); // 自動で音声ONにする
-        togglePlay();
-      }
+    if (!addedIndices.length) return;
+    if (hasPlaybackGrid() || !state.minResolution) startPlayback();
+    else updateResolutionStatus();
+  }
+
+  function hasPlaybackGrid() {
+    return emptyState.classList.contains('hidden');
+  }
+
+  function updateResolutionStatus() {
+    const minimum = state.minResolution;
+    if (!minimum || !videoLibrary.count()) {
+      resolutionStatus.textContent = minimum ? `最低解像度は${minimum}pです` : '';
+    } else if (videoLibrary.hasPendingMetadata()) {
+      resolutionStatus.textContent = `${minimum}p以上の動画を確認中です`;
+    } else {
+      resolutionStatus.textContent = `${minimum}p以上の再生可能な動画がありません。動画を追加するか、詳細メニューで最低解像度を下げてください。`;
+    }
+  }
+
+  function startPlayback() {
+    emptyState.classList.add('hidden');
+    document.body.classList.remove('is-app-empty');
+    renderGrid();
+    if (!state.isPlaying) {
+      setAudioState(true);
+      togglePlay();
     }
   }
 
@@ -167,7 +196,7 @@
   function renderGrid() {
     videoGrid.className = `video-grid grid-${state.gridCount}`;
 
-    if (videoLibrary.count() === 0) return;
+    if (!hasPlaybackGrid()) return;
 
     const currentCells = Array.from(videoGrid.querySelectorAll('.video-cell'));
     const currentCount = currentCells.length;
@@ -342,7 +371,7 @@
 
     for (let offset = 1; offset < count; offset++) {
       const videoIndex = (currentIndex + direction * offset + count) % count;
-      if (!state.blacklistedVideos.has(videoIndex)) return videoIndex;
+      if (!isExcluded(videoIndex)) return videoIndex;
     }
   }
 
@@ -377,7 +406,7 @@
     {
       container: moreMenu,
       trigger: moreMenuBtn,
-      options: Array.from(moreMenu.querySelectorAll('button, input')),
+      options: Array.from(moreMenu.querySelectorAll('button, input, select')),
     },
   ];
 
@@ -400,12 +429,14 @@
     dropdown.trigger.addEventListener('keydown', event => {
       if (event.key === 'ArrowDown' || event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
+        event.stopPropagation();
         showButtonFocus();
         closeDropdowns(dropdown);
         setDropdownOpen(dropdown, true, true);
       }
     });
     dropdown.container.addEventListener('keydown', event => {
+      if (event.target === minResolution && event.key !== 'Escape') return;
       const currentIndex = dropdown.options.indexOf(document.activeElement);
       if (event.key === 'Escape') {
         event.preventDefault();
@@ -415,6 +446,7 @@
       } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         event.preventDefault();
         showButtonFocus();
+        event.stopPropagation();
         const direction = event.key === 'ArrowDown' ? 1 : -1;
         const nextIndex = (Math.max(0, currentIndex) + direction + dropdown.options.length)
           % dropdown.options.length;
@@ -598,13 +630,13 @@
 
   // Play / Pause
   playAllBtn.addEventListener('click', () => {
-    if (videoLibrary.count() === 0) return;
+    if (!hasPlaybackGrid()) return;
     togglePlay();
   });
 
   // Shuffle
   shuffleBtn.addEventListener('click', () => {
-    if (videoLibrary.count() === 0) return;
+    if (!hasPlaybackGrid()) return;
     closeDropdowns();
     assignRandomScenes();
   });
@@ -709,6 +741,8 @@
   });
 
   // Initial UI Setup
+  minResolution.value = String(state.minResolution);
+  updateResolutionStatus();
   intervalInput.value = state.interval;
   gridDropdownOptions.forEach(o => {
     const selected = parseInt(o.dataset.value, 10) === state.gridCount;
@@ -736,6 +770,37 @@
   intervalDown.addEventListener('click', () => setIntervalSeconds(Math.max(5, state.interval - 5)));
   intervalUp.addEventListener('click', () => setIntervalSeconds(Math.min(300, state.interval + 5)));
 
+  minResolution.addEventListener('change', () => {
+    const minimum = Number(minResolution.value);
+    const hasMatch = videoLibrary.hasCandidate(index => isExcluded(index, minimum));
+    if (hasPlaybackGrid() && minimum && !hasMatch) {
+      minResolution.value = String(state.minResolution);
+      showFeedbackToast(`${minimum}p以上の動画が見つかりません。設定を維持します`, 3500);
+      return;
+    }
+    state.minResolution = minimum;
+    saveSetting(localStorage, 'minResolution', minimum);
+    shuffleManager.rebuild();
+    if (!hasPlaybackGrid()) {
+      if (hasMatch) startPlayback();
+      else updateResolutionStatus();
+      return;
+    }
+    const targets = [];
+    for (const cell of videoGrid.querySelectorAll('.video-cell')) {
+      const cellState = getCellState(cell);
+      const active = cell.querySelector('.video-layer.active');
+      const standby = cell.querySelector('.video-layer:not(.active)');
+      if (cellState.preparedSwitch && isExcluded(standby._vi)) cellState.preparedSwitch.cancel();
+      if (cellState.pendingSwitch && isExcluded(standby._vi)) {
+        cellState.pendingSwitch.abort();
+        cellState.pendingSwitch = null;
+      }
+      if (!active || isExcluded(active._vi)) targets.push(cell);
+    }
+    assignRandomScenes(targets);
+  });
+
   // Reset All Logic
   appLogo.addEventListener('click', () => {
     if (videoLibrary.count() === 0) return;
@@ -749,6 +814,7 @@
       videoLibrary.reset();
       shuffleManager.reset();
       state.blacklistedVideos.clear();
+      updateResolutionStatus();
       
       // Reset UI
       emptyState.classList.remove('hidden'); // Use class instead of inline style
@@ -803,7 +869,7 @@
 
   window.ObentoShortcuts.bindShortcuts({
     document,
-    hasVideos: () => videoLibrary.count() > 0,
+    hasVideos: hasPlaybackGrid,
     togglePlay,
     shuffle: assignRandomScenes,
     toggleFocus: toggleFocusModeFromShortcut,

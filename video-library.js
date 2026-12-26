@@ -78,6 +78,7 @@
           video.load?.();
           if (!cancelled && taskGeneration === generation && videos[index] === entry) {
             durations[index] = metadata.duration;
+            entry.shortSide = Math.min(metadata.width, metadata.height);
             onMetadata(index, metadata);
           }
           resolve();
@@ -107,6 +108,9 @@
     return {
       add,
       count: () => videos.length,
+      hasPendingMetadata: () => activeCancellations.size > 0 || preloadQueue.length > 0,
+      meetsResolution: (index, minimum) => !minimum || videos[index]?.shortSide >= minimum,
+      hasCandidate: isExcluded => videos.some((_, index) => !isExcluded(index)),
       durationAt: index => durations[index],
       get: index => videos[index],
       reset,

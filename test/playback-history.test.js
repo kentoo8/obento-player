@@ -42,3 +42,13 @@ test('セルごとに直近50件を保持する', () => {
   assert.equal(history.previous(), undefined);
   assert.equal(history.next().videoIndex, 6);
 });
+
+test('最低解像度未満の履歴を両方向で飛ばし、解除後は再び選べる', () => {
+  let filtered = true;
+  const history = createPlaybackHistory(index => filtered && index === 1);
+  for (const videoIndex of [0, 1, 2]) history.record({ videoIndex });
+  assert.equal(history.previous().videoIndex, 0);
+  assert.equal(history.next().videoIndex, 2);
+  filtered = false;
+  assert.equal(history.previous().videoIndex, 1);
+});

@@ -73,3 +73,26 @@ test('resetは進行中のメタデータ読み込み結果を破棄する', asy
 
   assert.deepEqual(metadata, []);
 });
+
+test('縦横とも短辺で最低解像度を判定し、未取得の動画は制限中だけ候補から外す', () => {
+  const elements = [];
+  const library = createVideoLibrary({
+    ...createDependencies(),
+    createVideo() {
+      const video = { canPlayType: () => 'maybe', duration: 30 };
+      elements.push(video);
+      return video;
+    },
+  });
+  library.add(['wide', 'tall', 'small'].map(name => ({ name, type: 'video/mp4' })));
+  assert.equal(library.meetsResolution(0, 0), true);
+  assert.equal(library.hasCandidate(i => !library.meetsResolution(i, 720)), false);
+  const probes = elements.filter(video => video.onloadedmetadata);
+  [[1920, 1080], [1080, 1920], [1920, 1079]].forEach(([videoWidth, videoHeight], i) => {
+    Object.assign(probes[i], { videoWidth, videoHeight });
+    probes[i].onloadedmetadata();
+  });
+  assert.deepEqual([0, 1, 2].map(i => library.meetsResolution(i, 1080)), [true, true, false]);
+  assert.equal(library.hasCandidate(i => !library.meetsResolution(i, 1440)), false);
+  assert.equal(library.hasCandidate(i => !library.meetsResolution(i, 1080)), true);
+});

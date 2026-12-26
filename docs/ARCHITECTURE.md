@@ -13,11 +13,12 @@ Obento Player は、`file://` で直接起動できるように、ビルド不�
 5. `audio-manager.js`: Web Audio、自動レベリング、音量反映
 6. `ui.js`: 固定DOM要素の取得
 7. `playback-manager.js`: 全体再生状態とセル切替タイマー
-8. `app.js`: 状態、動画セル、各モジュールの接続、ユーザー操作
+8. `playback-history.js`: セルごとの再生履歴の記録と前後移動
+9. `app.js`: 状態、動画セル、各モジュールの接続、ユーザー操作
 
 ## 依存関係
 
-- `core.js`、`settings.js`、`video-library.js`、`audio-manager.js`、`ui.js`、`playback-manager.js` は相互依存しない。
+- `core.js`、`settings.js`、`video-library.js`、`audio-manager.js`、`ui.js`、`playback-manager.js`、`playback-history.js` は相互依存しない。
 - `shuffle-manager.js` は `core.js` のデッキ・シーン生成を利用する。
 - `app.js` だけが全モジュールとDOMを接続する。
 - Node.js上ではCommonJSとして同じロジックを読み込み、自動テストを実行する。
@@ -31,6 +32,7 @@ Obento Player は、`file://` で直接起動できるように、ビルド不�
 | 動画と長さ、Blob URL、先読みキュー | `video-library.js` |
 | 動画・シーンデッキと直前の選択 | `shuffle-manager.js` |
 | AudioContextと自動音量調整 | `audio-manager.js` |
+| セルごとの直近50件の再生履歴と現在位置 | `playback-history.js` |
 | セル切替タイマー | `playback-manager.js` |
 
 ## 変更時の指針

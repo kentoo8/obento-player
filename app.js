@@ -16,6 +16,7 @@
   const { createAudioManager } = window.ObentoAudio;
   const { collectUi } = window.ObentoUi;
   const { createPlaybackManager, FADE_MS } = window.ObentoPlayback;
+  const { createPlaybackHistory } = window.ObentoPlaybackHistory;
 
   // ===== State =====
   const ROTATE_MODES = [0, 270, 90];
@@ -198,8 +199,7 @@
     cell.dataset.muted = state.isAudioOn ? "false" : "true";
     cell.dataset.pinned = "false";
     
-    cell._history = [];
-    cell._historyIndex = -1;
+    cell._history = createPlaybackHistory();
     const seekBar = document.createElement('input');
     seekBar.type = 'range';
     seekBar.className = 'video-cell-seek';
@@ -388,9 +388,8 @@
         switchFocusedVideo(cell, -1);
         return;
       }
-      if (cell._historyIndex > 0) {
-        cell._historyIndex--;
-        const prevSeg = cell._history[cell._historyIndex];
+      const prevSeg = cell._history.previous();
+      if (prevSeg) {
         applySegmentToCell(cell, prevSeg, false);
         if (state.isPlaying) scheduleCellSwitch(cell, false);
       }
@@ -404,9 +403,8 @@
         switchFocusedVideo(cell, 1);
         return;
       }
-      if (cell._historyIndex < cell._history.length - 1) {
-        cell._historyIndex++;
-        const nextSeg = cell._history[cell._historyIndex];
+      const nextSeg = cell._history.next();
+      if (nextSeg) {
         applySegmentToCell(cell, nextSeg, false);
         if (state.isPlaying) scheduleCellSwitch(cell, false);
       } else {
@@ -932,14 +930,7 @@
       finishLoading();
       if (state.blacklistedVideos.has(seg.videoIndex)) return;
 
-      if (storeInHistory) {
-        if (cell._historyIndex < cell._history.length - 1) {
-          cell._history = cell._history.slice(0, cell._historyIndex + 1);
-        }
-        cell._history.push(seg);
-        if (cell._history.length > 50) cell._history.shift(); // Max 50 history length
-        cell._historyIndex = cell._history.length - 1;
-      }
+      if (storeInHistory) cell._history.record(seg);
 
       nextLayer.playbackRate = state.playbackSpeed;
       updateVideoOrientation(seg.videoIndex, nextLayer.videoWidth, nextLayer.videoHeight);

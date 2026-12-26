@@ -801,135 +801,27 @@
     showVolumeToast();
   });
 
-  // Keyboard shortcuts
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Alt') {
-      document.body.classList.add('alt-pressed');
-    }
-
-    if (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT') return;
-    if (e.code === 'Space' && e.target.closest('.video-cell-reveal')) return;
-
-    switch (e.code) {
-      case 'Space':
-        e.preventDefault();
-        if (videoLibrary.count() > 0) {
-          if (document.body.classList.contains('focus-mode')) {
-            const focusedCell = document.querySelector('.video-cell.focused');
-            if (focusedCell) {
-              const btn = focusedCell.querySelector('.cell-play-pause-btn');
-              if (btn) btn.click();
-            }
-          } else {
-            togglePlay();
-          }
-        }
-        break;
-      case 'KeyS':
-        if (videoLibrary.count() > 0 && !document.body.classList.contains('focus-mode')) {
-          assignRandomScenes();
-        }
-        break;
-
-      case 'KeyF':
-        toggleFocusModeFromShortcut();
-        break;
-
-      case 'KeyM':
-        setAudioState(!state.isAudioOn);
-        break;
-
-      case 'Escape':
-        if (document.body.classList.contains('focus-mode')) {
-          const focusedCell = document.querySelector('.video-cell.focused');
-          if (focusedCell) {
-            const btn = focusedCell.querySelector('.cell-focus-btn');
-            if (btn) btn.click();
-          }
-        }
-        break;
-      case 'ArrowUp':
-        e.preventDefault();
-        state.volume = Math.min(2, state.volume + 0.05);
-        volumeSlider.value = state.volume;
-        videoGrid.querySelectorAll('.video-layer').forEach(v => {
-          applyAudioState(v, v.muted);
-        });
-        updateVolumeSliderBackground(true);
-        showVolumeToast();
-        break;
-      case 'ArrowDown':
-        e.preventDefault();
-        state.volume = Math.max(0, state.volume - 0.05);
-        volumeSlider.value = state.volume;
-        videoGrid.querySelectorAll('.video-layer').forEach(v => {
-          applyAudioState(v, v.muted);
-        });
-        updateVolumeSliderBackground(true);
-        showVolumeToast();
-        break;
-      case 'ArrowLeft':
-      case 'ArrowRight': {
-        const hoveredCell = Array.from(videoGrid.querySelectorAll('.video-cell')).find(cell => cell.matches(':hover'));
-        if (hoveredCell) {
-          e.preventDefault();
-          seekCellBy(hoveredCell, e.code === 'ArrowLeft' ? -10 : 10);
-        }
-        break;
-      }
-      case 'KeyP':
-        {
-          const hoveredCellP = Array.from(videoGrid.querySelectorAll('.video-cell')).find(c => c.matches(':hover'));
-          if (hoveredCellP) {
-            e.preventDefault();
-            const pinBtn = hoveredCellP.querySelector('.cell-pin-btn');
-            if (pinBtn) pinBtn.click();
-          }
-        }
-        break;
-      case 'BracketLeft': // Fallthrough to support physical location on US keyboards
-      case 'BracketRight': // Fallthrough
-      default:
-        if (e.key === '[' || e.key === '［') {
-          e.preventDefault();
-          const curIdx = PLAYBACK_SPEEDS.indexOf(state.playbackSpeed);
-          if (curIdx > 0) {
-            const nextSpeed = PLAYBACK_SPEEDS[curIdx - 1];
-            const opt = speedDropdownOptions.find(o => parseFloat(o.dataset.value) === nextSpeed);
-            if (opt) opt.click();
-          }
-        } else if (e.key === ']' || e.key === '］') {
-          e.preventDefault();
-          const curIdx = PLAYBACK_SPEEDS.indexOf(state.playbackSpeed);
-          if (curIdx < PLAYBACK_SPEEDS.length - 1) {
-            const nextSpeed = PLAYBACK_SPEEDS[curIdx + 1];
-            const opt = speedDropdownOptions.find(o => parseFloat(o.dataset.value) === nextSpeed);
-            if (opt) opt.click();
-          }
-        }
-        break;
-    }
+  window.ObentoShortcuts.bindShortcuts({
+    document,
+    hasVideos: () => videoLibrary.count() > 0,
+    togglePlay,
+    shuffle: assignRandomScenes,
+    toggleFocus: toggleFocusModeFromShortcut,
+    toggleAudio: () => setAudioState(!state.isAudioOn),
+    seekCellBy,
+    adjustVolume(delta) {
+      state.volume = Math.max(0, Math.min(2, state.volume + delta));
+      volumeSlider.value = state.volume;
+      videoGrid.querySelectorAll('.video-layer').forEach(video => applyAudioState(video, video.muted));
+      updateVolumeSliderBackground(true);
+      showVolumeToast();
+    },
+    adjustSpeed(direction) {
+      const index = PLAYBACK_SPEEDS.indexOf(state.playbackSpeed);
+      const nextSpeed = PLAYBACK_SPEEDS[index + direction];
+      speedDropdownOptions.find(option => Number(option.dataset.value) === nextSpeed)?.click();
+    },
   });
-
-  // Ensure Alt key state is accurately tracked even if key events are missed
-  document.addEventListener('keyup', (e) => {
-    if (e.key === 'Alt') {
-      document.body.classList.remove('alt-pressed');
-    }
-  });
-
-  window.addEventListener('blur', () => {
-    document.body.classList.remove('alt-pressed');
-  });
-
-  document.addEventListener('mousemove', (e) => {
-    if (e.altKey) {
-      document.body.classList.add('alt-pressed');
-    } else {
-      document.body.classList.remove('alt-pressed');
-    }
-  });
-
 
   // ===== Custom Tooltips =====
   function initCustomTooltips() {

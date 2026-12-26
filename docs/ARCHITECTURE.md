@@ -17,13 +17,16 @@ Obento Player は、`file://` で直接起動できるように、ビルド不�
 9. `scene-assignment.js`: 一括・個別切替と先読み時のシーン選択
 10. `scene-transition.js`: 先読み、シーク待機、キャンセル、レイヤー切替
 11. `video-cell.js`: セルの状態管理、生成、操作、破棄
-12. `app.js`: 全体状態、各モジュールの接続、ユーザー操作
+12. `shortcuts.js`: プレイヤーのキーボード操作とAltキーの状態管理
+13. `app.js`: 全体状態、各モジュールの接続、ユーザー操作
 
 ## 依存関係
 
 - `core.js`、`settings.js`、`video-library.js`、`audio-manager.js`、`ui.js`、`playback-manager.js`、`playback-history.js` は相互依存しない。
 - `shuffle-manager.js` は `core.js` のデッキ・シーン生成を利用する。
-- `app.js` だけが全モジュールとDOMを接続する。
+- `app.js` が各モジュールを初期化し、必要な操作をコールバックとして渡す。
+- `video-cell.js` がセルのDOMを生成する。セルごとの状態は `getCellState(cell)` で取得し、割り当て、切替、タイマー管理で共有する。
+- `shortcuts.js` がキー入力に応じてセルのボタンや全体操作を呼び出す。メニュー内のキー操作は `app.js` が扱う。
 - Node.js上ではCommonJSとして同じロジックを読み込み、自動テストを実行する。
 
 ## 状態の所有者

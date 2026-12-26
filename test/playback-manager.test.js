@@ -1,4 +1,7 @@
 const test = require('node:test');
+const { createCellStateStore } = require('../video-cell.js');
+const { createPlaybackHistory } = require('../playback-history.js');
+const getCellState = createCellStateStore(createPlaybackHistory);
 const assert = require('node:assert/strict');
 
 const { createPlaybackManager } = require('../playback-manager.js');
@@ -14,6 +17,7 @@ test('再生中のセル切替を指定間隔で予約する', () => {
   const calls = [];
   const cell = createCell();
   const manager = createPlaybackManager({
+    getCellState,
     isPlaying: () => true,
     getInterval: () => 10,
     random: () => 0.5,
@@ -30,6 +34,7 @@ test('再生中のセル切替を指定間隔で予約する', () => {
 test('ピン留めとフォーカス中のセルは予約しない', () => {
   let scheduled = 0;
   const manager = createPlaybackManager({
+    getCellState,
     isPlaying: () => true,
     getInterval: () => 10,
     random: () => 0,
@@ -46,15 +51,16 @@ test('ピン留めとフォーカス中のセルは予約しない', () => {
 test('cancelは予約を解除してセルからタイマーIDを除く', () => {
   const cleared = [];
   const cell = createCell();
-  cell._switchTimer = 42;
+  getCellState(cell).switchTimer = 42;
   const manager = createPlaybackManager({
+    getCellState,
     cells: () => [cell],
     clearTimer: id => cleared.push(id),
   });
 
   manager.cancelAll();
   assert.deepEqual(cleared, [42]);
-  assert.equal(cell._switchTimer, null);
+  assert.equal(getCellState(cell).switchTimer, null);
 });
 
 function scheduledCells(count) {
@@ -62,6 +68,7 @@ function scheduledCells(count) {
   const timers = new Map();
   const switches = [];
   const manager = createPlaybackManager({
+    getCellState,
     cells: () => cells,
     isPlaying: () => true,
     getInterval: () => 5,
@@ -69,7 +76,7 @@ function scheduledCells(count) {
     setTimer: (callback, delay) => { timers.set(callback, delay); return callback; },
     clearTimer: callback => timers.delete(callback),
     prepareCell: cell => {
-      cell._preparedSwitch = { cancel() { cell._preparedSwitch = null; } };
+      getCellState(cell).preparedSwitch = { cancel() { getCellState(cell).preparedSwitch = null; } };
     },
     switchCell: cell => switches.push(cell),
   });
@@ -85,10 +92,10 @@ function scheduledCells(count) {
 
 test('1.5秒前に最大2セルを先読みし、全セルの切替時刻は維持する', () => {
   const { manager, cells, switches, runAt } = scheduledCells(4);
-  cells[0]._pendingSwitch = new AbortController();
+  getCellState(cells[0]).pendingSwitch = new AbortController();
   for (const cell of cells) manager.schedule(cell);
   runAt(3500);
-  assert.deepEqual(cells.map(c => !!c._preparedSwitch), [false, true, true, false]);
+  assert.deepEqual(cells.map(c => !!getCellState(c).preparedSwitch), [false, true, true, false]);
   assert.equal(switches.length, 0);
   runAt(5000);
   assert.deepEqual(switches, cells);
@@ -98,9 +105,9 @@ test('再予約で先読みを破棄し、短い初回間隔では先読みを�
   const { manager, cells, timers, runAt } = scheduledCells(2);
   manager.schedule(cells[0]);
   runAt(3500);
-  assert.ok(cells[0]._preparedSwitch);
+  assert.ok(getCellState(cells[0]).preparedSwitch);
   manager.schedule(cells[0], true);
-  assert.equal(cells[0]._preparedSwitch, null);
+  assert.equal(getCellState(cells[0]).preparedSwitch, null);
   assert.deepEqual([...timers.values()], [1000]);
   manager.schedule(cells[1]);
   manager.cancelAll();

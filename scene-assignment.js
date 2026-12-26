@@ -5,7 +5,7 @@
 })(typeof globalThis !== 'undefined' ? globalThis : this, function () {
   'use strict';
 
-  function createSceneAssignment({ cells, videoLibrary, shuffleManager, isExcluded, applySegmentToCell, scheduleCellSwitch }) {
+  function createSceneAssignment({ getCellState, cells, videoLibrary, shuffleManager, isExcluded, applySegmentToCell, scheduleCellSwitch }) {
     function selectFor(targets) {
       const keys = new Set();
       const videos = new Set();
@@ -19,7 +19,7 @@
       for (const cell of cells()) {
         if (targets.has(cell)) continue;
         reserve(cell.querySelector('.video-layer.active'));
-        reserve(cell._preparedSwitch?.layer);
+        reserve(getCellState(cell).preparedSwitch?.layer);
       }
 
       return function select() {
@@ -37,7 +37,7 @@
       const targets = new Set();
       for (const cell of targetCells) {
         if (cell.dataset.pinned === 'true') continue;
-        cell._preparedSwitch?.cancel();
+        getCellState(cell).preparedSwitch?.cancel();
         targets.add(cell);
       }
       const select = selectFor(targets);
@@ -61,7 +61,7 @@
     }
 
     function assignRandomSceneToCell(cell, immediate = false) {
-      const prepared = cell._preparedSwitch;
+      const prepared = getCellState(cell).preparedSwitch;
       if (prepared && !immediate && !isExcluded(prepared.layer._vi)) {
         prepared.activate();
         scheduleCellSwitch(cell);

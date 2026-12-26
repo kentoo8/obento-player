@@ -1,4 +1,7 @@
 const test = require('node:test');
+const { createCellStateStore } = require('../video-cell.js');
+const { createPlaybackHistory } = require('../playback-history.js');
+const getCellState = createCellStateStore(createPlaybackHistory);
 const assert = require('node:assert/strict');
 const { createSceneTransition } = require('../scene-transition.js');
 
@@ -22,10 +25,11 @@ function fixture() {
     classList: { contains: () => false, add() {}, remove() {} },
     querySelectorAll: () => layers,
     querySelector: () => layers.find(layer => layer.classList.contains('active')),
-    _history: { record: seg => history.push(seg.videoIndex) },
-    _updatePlaybackControls: (_, name) => shown.push(name),
   };
+  getCellState(cell).history.record = seg => history.push(seg.videoIndex);
+  getCellState(cell).updatePlaybackControls = (_, name) => shown.push(name);
   const apply = createSceneTransition({
+    getCellState,
     state: { blacklistedVideos: new Set(), isPlaying: true, playbackSpeed: 1 },
     videoLibrary: { get: index => ({ url: String(index), file: { name: String(index) } }) },
     shuffleManager: { returnSegment: seg => returned.push(seg.videoIndex) },
@@ -43,7 +47,7 @@ function fixture() {
 test('シーク完了と再生準備を両方待ち、履歴更新後に旧レイヤーを停止する', () => {
   const { cell, start, next, active, timers, history } = fixture();
   start(1, { prepare: true });
-  cell._preparedSwitch.activate();
+  getCellState(cell).preparedSwitch.activate();
   next.seeking = true;
   next.emit('loadedmetadata');
   assert.equal(next.currentTime, 15);
@@ -68,7 +72,7 @@ test('先読みが先に完了しても切替時刻までは表示せず、連�
   start(1, { prepare: true });
   next.emit('loadedmetadata');
   assert.deepEqual(shown, []);
-  cell._preparedSwitch.activate();
+  getCellState(cell).preparedSwitch.activate();
   assert.deepEqual(shown, ['1']);
   start(2, { immediate: true, storeInHistory: false });
   active.emit('loadedmetadata');
@@ -81,7 +85,7 @@ test('先読みが先に完了しても切替時刻までは表示せず、連�
 test('先読み中止で候補を一度だけ戻し、上書きされた読み込みは履歴に残さない', () => {
   const { cell, start, next, history, returned } = fixture();
   start(1, { prepare: true });
-  const prepared = cell._preparedSwitch;
+  const prepared = getCellState(cell).preparedSwitch;
   start(2);
   prepared.cancel();
   prepared.activate();
@@ -95,11 +99,11 @@ test('先読み失敗と切替時の失敗を区別し、どちらも現在の�
   const { cell, start, next, active, errors, history } = fixture();
   start(1, { prepare: true });
   next.emit('error');
-  assert.equal(cell._preparedSwitch, null);
+  assert.equal(getCellState(cell).preparedSwitch, null);
   start(2);
   next.emit('error');
   next.emit('loadedmetadata');
-  assert.equal(cell._pendingSwitch, null);
+  assert.equal(getCellState(cell).pendingSwitch, null);
   assert.equal(cell.querySelector(), active);
   assert.deepEqual(history, []);
   assert.deepEqual(errors, [[1, false], [2, true]]);

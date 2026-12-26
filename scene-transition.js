@@ -6,7 +6,7 @@
   'use strict';
 
   function createSceneTransition({
-    state, videoLibrary, shuffleManager, applyAudioState, updateVideoOrientation,
+    getCellState, state, videoLibrary, shuffleManager, applyAudioState, updateVideoOrientation,
     applyRotationToLayer, onError, fadeMs, setTimer = setTimeout, clearTimer = clearTimeout,
     requestFrame = callback => requestAnimationFrame(callback),
   }) {
@@ -30,7 +30,8 @@
 
     function applySegmentToCell(cell, seg, { storeInHistory = true, immediate = false, playIndividually = false, prepare = false } = {}) {
       if (state.blacklistedVideos.has(seg.videoIndex)) return;
-      cell._preparedSwitch?.cancel();
+      const cellState = getCellState(cell);
+      cellState.preparedSwitch?.cancel();
       const layers = cell.querySelectorAll('.video-layer');
       const activeLayer = cell.querySelector('.video-layer.active');
       const nextLayer = Array.from(layers).find(v => v !== activeLayer) || layers[0];
@@ -38,23 +39,23 @@
       const chosen = videoLibrary.get(seg.videoIndex);
       if (!chosen) return;
 
-      cell._pendingSwitch?.abort();
+      cellState.pendingSwitch?.abort();
       const pendingSwitch = new AbortController();
       let activated = !prepare;
       let seekStarted = false;
       if (prepare) {
-        cell._preparedSwitch = {
+        cellState.preparedSwitch = {
           layer: nextLayer,
           activate() {
             if (activated || signal.aborted) return;
-            cell._preparedSwitch = null;
-            cell._pendingSwitch = pendingSwitch;
+            cellState.preparedSwitch = null;
+            cellState.pendingSwitch = pendingSwitch;
             activated = true;
             showReadySegment();
           },
           cancel() {
             if (activated || signal.aborted) return;
-            cell._preparedSwitch = null;
+            cellState.preparedSwitch = null;
             pendingSwitch.abort();
             nextLayer.removeAttribute('src');
             nextLayer.load();
@@ -63,7 +64,7 @@
           },
         };
       } else {
-        cell._pendingSwitch = pendingSwitch;
+        cellState.pendingSwitch = pendingSwitch;
       }
       const { signal } = pendingSwitch;
       clearTimer(nextLayer._fadeOutTimer);
@@ -75,8 +76,8 @@
 
       function finishLoading() {
         pendingSwitch.abort();
-        cell._pendingSwitch = null;
-        cell._preparedSwitch = null;
+        cellState.pendingSwitch = null;
+        cellState.preparedSwitch = null;
       }
 
       function seekToSegment() {
@@ -103,7 +104,7 @@
         finishLoading();
         if (state.blacklistedVideos.has(seg.videoIndex)) return;
 
-        if (storeInHistory) cell._history.record(seg);
+        if (storeInHistory) cellState.history.record(seg);
 
         nextLayer.playbackRate = state.playbackSpeed;
         updateVideoOrientation(seg.videoIndex, nextLayer.videoWidth, nextLayer.videoHeight);
@@ -113,7 +114,7 @@
         }
 
         switchLayers(cell, activeLayer, nextLayer, immediate);
-        cell._updatePlaybackControls(nextLayer, chosen.file.name);
+        cellState.updatePlaybackControls(nextLayer, chosen.file.name);
       }
 
       nextLayer.addEventListener('loadedmetadata', seekToSegment, { once: true, signal });
